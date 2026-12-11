@@ -1,8 +1,12 @@
 [gd_scene format=3 uid="uid://w2vvgn77x3ji"]
 
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_0xm2m"]
+albedo_color = Color(0, 1, 1, 1)
+
 [sub_resource type="BoxMesh" id="BoxMesh_o6i5v"]
 
 [node name="Bloq" type="Node3D" unique_id=506252710]
 
 [node name="MeshInstance3D" type="MeshInstance3D" parent="." unique_id=1570875391]
+material_override = SubResource("StandardMaterial3D_0xm2m")
 mesh = SubResource("BoxMesh_o6i5v")

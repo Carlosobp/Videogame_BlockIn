@@ -1,9 +1,19 @@
 [gd_scene format=3 uid="uid://cmpxcnognwmjl"]
 
+[ext_resource type="Script" uid="uid://bqn1hyswm6v5v" path="res://main.gd" id="1_ig7tw"]
+
+[sub_resource type="Environment" id="Environment_o6i5v"]
+background_mode = 1
+
 [node name="Main" type="Node3D" unique_id=329743639]
+script = ExtResource("1_ig7tw")
 
 [node name="Camera3D" type="Camera3D" parent="." unique_id=68449063]
-transform = Transform3D(1, 0, 0, 0, -4.371139e-08, 1, 0, -1, -4.371139e-08, 0, 14, 0)
+transform = Transform3D(1, 0, 0, 0, -4.371139e-08, 1, 0, -1, -4.371139e-08, 0, 3.2, 0)
+fov = 82.0
 
 [node name="DirectionalLight3D" type="DirectionalLight3D" parent="." unique_id=1077256533]
-transform = Transform3D(1, 0, 0, 0, -4.371139e-08, 1, 0, -1, -4.371139e-08, 0, 14, 0)
+transform = Transform3D(0.8660254, -0.35355338, 0.35355338, 0, 0.70710677, 0.70710677, -0.5, -0.6123724, 0.6123724, 0, 0, 0)
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=367910092]
+environment = SubResource("Environment_o6i5v")
