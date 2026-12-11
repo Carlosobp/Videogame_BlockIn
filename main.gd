@@ -1,28 +1,37 @@
+# Blockout-inspired 3D falling-block game — independent Godot implementation.
+# Inspired by the 1989 game Blockout, developed by P.Z.Karen Co. Development Group.
+# Reference: https://archive.org/details/msdos_Blockout_1989
+# Author: Carlos Omar Barreto Peña
+# GitHub: https://github.com/Carlosobp
+# This project is a new implementation and is not presented as an official release.
+
 extends Node3D
 
+# Default pit dimensions; the setup screen can change these before a new game.
 var ancho_pozo: int = 4
 var largo_pozo: int = 4
 var alto_pozo: int = 10
 
+# Supported pit and level ranges used by the setup screen.
 const MIN_XY := 3
 const MAX_XY := 7
 const MIN_ALTO := 6
 const MAX_ALTO := 18
 const TOTAL_POSICIONES_BARRA := 19
 
-# Ajustable según cómo se vea (0.94 = 94% del ancho de la columna derecha)
+# Layout tuning: 0.94 uses 94% of the right-hand column width.
 const RATIO_ANCHO_CAJAS_DATO := 0.94
 
-# Altura vertical compartida por el grid del juego y ambas columnas (en % de pantalla)
+# Shared vertical bounds for the game grid and both side columns, as screen percentages.
 const GRID_TOP_PCT := 0.14
 const GRID_BOTTOM_PCT := 0.86
 
-# Umbrales para gestos táctiles (deslizar y doble tap)
+# Pixel/time thresholds used to distinguish swipes from a double-tap drop gesture.
 const UMBRAL_SWIPE_PX := 28.0
 const VENTANA_DOBLE_TAP_SEG := 0.30
 const DISTANCIA_MAX_DOBLE_TAP_PX := 40.0
 
-# Cambia esta ruta si tu archivo de música (.ogg o .wav) tiene otro nombre
+# Change this resource path if the background music file has a different name or format.
 const RUTA_MUSICA := "res://musica.ogg"
 
 const PUNTOS_POR_CELDA_APOYADA := 5
@@ -31,11 +40,13 @@ const MAX_TOP_SCORES := 10
 const MAX_NOMBRE_LEN := 10
 const RUTA_HALL_OF_FAME := "user://hall_of_fame.json"
 
+# Credits shown in-game. The original-game attribution is separate from this project's authorship.
 const AUTOR_NOMBRE := "Carlos Omar Barreto Peña"
 const AUTOR_GITHUB := "github.com/Carlosobp"
 const CREDITOS_BLOCKOUT := "Alexander Ustaszewski, Mirek Zabłocki, Maciej Markuszewski, Dorota Błaszczak\n(P. Z. K. Co. Development Group)"
 
 const IDIOMAS := ["EN", "SP", "FR", "DE", "IT"]
+# Display names for the language selector; translation keys are shared across languages.
 const NOMBRES_IDIOMA := {
 	"EN": "English",
 	"SP": "Español",
@@ -44,6 +55,7 @@ const NOMBRES_IDIOMA := {
 	"IT": "Italiano"
 }
 
+# All visible UI strings live here so the same screens can be localized consistently.
 const TRADUCCIONES := {
 	"EN": {
 		"level": "LEVEL",
@@ -267,13 +279,16 @@ const TRADUCCIONES := {
 	}
 }
 
+# Modal/game states are used to route input and control which interface is visible.
 enum EstadoJuego { JUGANDO, PAUSADO, GAME_OVER, HALL_OF_FAME_NOMBRE, HALL_OF_FAME_MENU, SETUP_MODAL, HELP_MODAL, CREDITS_MODAL }
 
+# Setup and Help menu navigation settings.
 const TOTAL_FILAS_SETUP := 6
 const TECLAS_ROTACION := ["Q", "W", "E", "A", "S", "D"]
 const INDICE_PIEZA_J_AYUDA := 4
 const FILAS_HELP_INTERACTIVAS := 3 # 0: Q W E, 1: A S D, 2: Main Menu
 
+# Runtime game state: the pit grid, locked cubes, active piece, and its wireframe meshes.
 var bloque_escena := preload("res://bloq.tscn")
 var pozo := []
 var bloques_fijos_nodos: Array[Node] = []
@@ -306,7 +321,7 @@ var pieza_actual_tipo: int = 0
 var pieza_actual_pos: Vector3i = Vector3i(1, 0, 1)
 var pieza_actual_offsets: Array[Vector3i] = []
 
-# Demo 3D en pantalla de Ayuda (3 piezas en alambre girando con barrido gradual)
+# Help-screen preview state. The demo viewport is created only while Help is open.
 var angulo_demo_help: float = 0.0
 var malla_demo_help: MeshInstance3D = null
 var fondo_ayuda_negro: ColorRect = null
@@ -314,20 +329,21 @@ var contenedor_demo_help: SubViewportContainer = null
 var viewport_demo_help: SubViewport = null
 var mundo_demo_help: Node3D = null
 
-# Estado para gestos táctiles (swipe + doble tap)
+# Touch gesture tracking: swipes move the active piece and a double tap drops it.
 var toque_activo_idx: int = -1
 var acumulador_swipe: Vector2 = Vector2.ZERO
 var hubo_arrastre_toque: bool = false
 var ultimo_tap_tiempo_seg: float = -10.0
 var ultima_tap_pos: Vector2 = Vector2.ZERO
 
-# Diccionario por dimensión de pit, ej. {"4x4x10": [ ... ], "7x7x18": [ ... ]}
+# High scores are grouped by pit dimensions so different board sizes have separate records.
 var hall_of_fame_por_pit: Dictionary = {}
 var clave_pit_actual: String = "4x4x10"
 var indice_nuevo_record: int = -1
 var nombre_ingresado: String = ""
 var opcion_menu_seleccionada: int = 0
 
+# References to dynamically-created HUD controls; stored here for later updates.
 var panel_izq: PanelContainer
 var vbox_der_ext: VBoxContainer
 var logo_rect: TextureRect
@@ -353,10 +369,12 @@ var lbl_press_enter_texto: Label
 var lbl_high_score_valor: Label
 var lbl_pit_valor: Label
 
+# Touch-only controls. Keyboard input continues through the normal input handlers.
 var barra_botones_rotacion: HBoxContainer
 var botones_rotacion: Array[Button] = []
 var btn_bocina_movil: Button = null
 
+# Menu, setup, Help, and credits nodes share a canvas layer and are toggled by game state.
 var capa_hof: Control
 var lbl_hof_titulo: Label
 var lbl_hof_pit_titulo: Label
@@ -400,6 +418,8 @@ var lbl_credits_author: Label
 var lbl_credits_github: Label
 var lbl_credits_hint: Label
 
+# Each piece is a list of four cell offsets in pit coordinates (x, y, z).
+# y is the falling axis; x and z span the horizontal floor of the 3D pit.
 const PIEZAS_CLASICAS := [
 	[Vector3i(-1, 0, 0), Vector3i(0, 0, 0), Vector3i(1, 0, 0), Vector3i(2, 0, 0)],
 	[Vector3i(0, 0, 0), Vector3i(1, 0, 0), Vector3i(0, 0, 1), Vector3i(1, 0, 1)],
@@ -410,6 +430,7 @@ const PIEZAS_CLASICAS := [
 	[Vector3i(-1, 0, 0), Vector3i(0, 0, 0), Vector3i(0, 0, 1), Vector3i(1, 0, 1)]
 ]
 
+# Locked cubes use a repeating color palette based on the level where they landed.
 const COLORES_POR_NIVEL := [
 	Color(0.0, 0.9, 0.95), Color(0.1, 0.85, 0.2), Color(0.95, 0.85, 0.0),
 	Color(0.95, 0.5, 0.0), Color(0.9, 0.1, 0.15), Color(0.65, 0.15, 0.95),
@@ -417,6 +438,7 @@ const COLORES_POR_NIVEL := [
 	Color(0.75, 0.75, 0.75)
 ]
 
+# 7x9 bitmap glyphs used to draw the small BLOCK IN logo without an external image.
 const FUENTE_PIXEL_7X9 := {
 	"B": ["1111110", "1111111", "1100011", "1111110", "1111111", "1100011", "1100011", "1111111", "1111110"],
 	"L": ["1110000", "1110000", "1110000", "1110000", "1110000", "1110000", "1110000", "1111111", "1111111"],
@@ -427,6 +449,7 @@ const FUENTE_PIXEL_7X9 := {
 	"N": ["1110011", "1111011", "1111111", "1101111", "1100111", "1100011", "1100011", "1100011", "1100011"]
 }
 
+# Initialize persistent data and interface nodes before starting the first round.
 func _ready() -> void:
 	randomize()
 	configurar_fuentes()
@@ -436,9 +459,11 @@ func _ready() -> void:
 	aplicar_idioma()
 	iniciar_partida()
 
+# Touch controls are enabled on mobile devices or on systems with a touch display.
 func es_entorno_movil_o_tactil() -> bool:
 	return (OS.get_name() in ["Android", "iOS"]) or DisplayServer.is_touchscreen_available()
 
+# Resolve a UI translation key, falling back to English and then to the key itself.
 func t_str(clave: String) -> String:
 	var cod_idioma: String = IDIOMAS[clampi(indice_idioma, 0, IDIOMAS.size() - 1)]
 	var dict_idioma: Dictionary = TRADUCCIONES.get(cod_idioma, TRADUCCIONES["EN"])
@@ -449,6 +474,7 @@ func t_str(clave: String) -> String:
 func obtener_claves_menu() -> Array[String]:
 	return [t_str("menu_start"), t_str("menu_setup"), t_str("menu_help"), t_str("menu_quit")]
 
+# Refresh all existing labels after the language setting changes.
 func aplicar_idioma() -> void:
 	if lbl_nivel_titulo != null:
 		lbl_nivel_titulo.text = t_str("level")
@@ -521,6 +547,7 @@ func aplicar_idioma() -> void:
 	actualizar_visual_setup()
 	actualizar_visual_help()
 
+# Use installed monospace fonts so the retro interface remains readable across platforms.
 func configurar_fuentes() -> void:
 	fuente_unicode = SystemFont.new()
 	fuente_unicode.font_names = PackedStringArray(["Consolas", "DejaVu Sans Mono", "Courier New", "Monospace"])
@@ -532,6 +559,7 @@ func configurar_fuentes() -> void:
 	fuente_monospace.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
 	fuente_monospace.multichannel_signed_distance_field = false
 
+# Load optional background music; the rest of the game works if the resource is absent.
 func configurar_musica() -> void:
 	reproductor_musica = AudioStreamPlayer.new()
 	reproductor_musica.name = "MusicaFondo"
@@ -547,6 +575,7 @@ func actualizar_icono_bocina_movil() -> void:
 	if btn_bocina_movil != null:
 		btn_bocina_movil.text = "🔊" if musica_activa else "🔇"
 
+# Toggle playback and keep the mobile speaker icon synchronized with the audio state.
 func alternar_musica() -> void:
 	musica_activa = not musica_activa
 	actualizar_icono_bocina_movil()
@@ -558,6 +587,7 @@ func alternar_musica() -> void:
 	else:
 		reproductor_musica.stop()
 
+# Board dimensions form the key used to keep separate high-score tables per pit size.
 func obtener_clave_pit(w: int = ancho_pozo, l: int = largo_pozo, h: int = alto_pozo) -> String:
 	return "%dx%dx%d" % [w, l, h]
 
@@ -573,6 +603,7 @@ func actualizar_high_score_actual() -> void:
 	else:
 		high_score = 0
 
+# Reset round state, rebuild the pit, and create the first falling piece.
 func iniciar_partida() -> void:
 	ancho_pozo = ancho_setup
 	largo_pozo = largo_setup
@@ -637,6 +668,7 @@ func actualizar_visibilidad_controles_tactiles() -> void:
 		btn_bocina_movil.visible = es_movil
 		actualizar_icono_bocina_movil()
 
+# Convert the current level into the delay between automatic downward moves.
 func obtener_intervalo_caida() -> float:
 	if nivel <= 2:
 		return 2.2 - float(nivel) * 0.1
@@ -646,13 +678,14 @@ func obtener_intervalo_caida() -> float:
 	else:
 		return maxf(0.02, 0.1 - float(nivel - 20) * 0.005)
 
+# Main frame loop: update layout and Help animation, then advance gameplay when active.
 func _process(delta: float) -> void:
 	sincronizar_visibilidad_ayuda()
 	alinear_columnas_a_rejilla()
 	actualizar_visibilidad_controles_tactiles()
 
 	if estado_actual == EstadoJuego.HELP_MODAL:
-		# Mantén una fase continua; envolverla en TAU provocaba un salto visual al cerrar la vuelta.
+		# Keep the phase unwrapped so it does not jump backward when a full turn completes.
 		angulo_demo_help += delta * 1.15
 		actualizar_malla_demo_help()
 		return
@@ -665,6 +698,7 @@ func _process(delta: float) -> void:
 		temporizador_caida = 0.0
 		intentar_descender_un_nivel()
 
+# Fit HUD columns to the same viewport proportions used by the central play field.
 func alinear_columnas_a_rejilla() -> void:
 	if panel_izq == null or vbox_der_ext == null:
 		return
@@ -742,6 +776,7 @@ func alinear_columnas_a_rejilla() -> void:
 			else:
 				caja.custom_minimum_size = Vector2(ancho_caja_dato, maxf(34.0, 40.0 * escala))
 
+# Route keyboard and touch events according to the active game/menu state.
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		manejar_screen_touch(event as InputEventScreenTouch)
@@ -792,6 +827,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		EstadoJuego.CREDITS_MODAL:
 			manejar_input_credits(event)
 
+# Record touch-down and interpret a tap on release; two quick taps trigger a hard drop.
 func manejar_screen_touch(ev: InputEventScreenTouch) -> void:
 	if estado_actual != EstadoJuego.JUGANDO:
 		return
@@ -817,6 +853,7 @@ func manejar_screen_touch(ev: InputEventScreenTouch) -> void:
 			acumulador_swipe = Vector2.ZERO
 			hubo_arrastre_toque = false
 
+# Convert accumulated drag distance into one or more cell-by-cell pit movements.
 func manejar_screen_drag(ev: InputEventScreenDrag) -> void:
 	if estado_actual != EstadoJuego.JUGANDO:
 		return
@@ -840,6 +877,7 @@ func manejar_screen_drag(ev: InputEventScreenDrag) -> void:
 			intentar_mover(Vector3i(0, 0, -1))
 			acumulador_swipe.y += UMBRAL_SWIPE_PX
 
+# Keyboard controls for lateral movement, hard drop, pause, sound, and 3D rotation.
 func manejar_input_jugando(event: InputEventKey) -> void:
 	match event.keycode:
 		KEY_LEFT: intentar_mover(Vector3i(-1, 0, 0))
@@ -856,6 +894,7 @@ func manejar_input_jugando(event: InputEventKey) -> void:
 		KEY_E: intentar_rotar("E")
 		KEY_D: intentar_rotar("D")
 
+# Move the active piece down until blocked, then lock it and continue the round.
 func caer_hasta_el_fondo() -> void:
 	while posicion_valida(pieza_actual_pos + Vector3i(0, 1, 0), pieza_actual_offsets):
 		pieza_actual_pos += Vector3i(0, 1, 0)
@@ -866,6 +905,7 @@ func caer_hasta_el_fondo() -> void:
 	actualizar_hud()
 	generar_nueva_pieza_arriba()
 
+# Select a piece shape and center its starting footprint within the current pit.
 func generar_nueva_pieza_arriba() -> void:
 	pieza_actual_tipo = randi() % PIEZAS_CLASICAS.size()
 	pieza_actual_offsets.clear()
@@ -901,12 +941,14 @@ func generar_nueva_pieza_arriba() -> void:
 	actualizar_hud()
 	actualizar_malla_pieza_activa()
 
+# Apply a movement only if every cell of the piece remains inside the pit and unoccupied.
 func intentar_mover(delta_pos: Vector3i) -> void:
 	var nueva_pos: Vector3i = pieza_actual_pos + delta_pos
 	if posicion_valida(nueva_pos, pieza_actual_offsets):
 		pieza_actual_pos = nueva_pos
 		actualizar_malla_pieza_activa()
 
+# Advance the piece one vertical cell or lock it when the next cell is blocked.
 func intentar_descender_un_nivel() -> void:
 	var nueva_pos: Vector3i = pieza_actual_pos + Vector3i(0, 1, 0)
 	if posicion_valida(nueva_pos, pieza_actual_offsets):
@@ -919,6 +961,7 @@ func intentar_descender_un_nivel() -> void:
 		actualizar_hud()
 		generar_nueva_pieza_arriba()
 
+# Commit each active-piece cell to the pit grid and award support points where applicable.
 func fijar_pieza_actual() -> void:
 	var celdas_apoyadas: int = 0
 	for off in pieza_actual_offsets:
@@ -938,11 +981,13 @@ func fijar_pieza_actual() -> void:
 			pozo[cy][cz][cx] = 1
 	sumar_puntaje(celdas_apoyadas * PUNTOS_POR_CELDA_APOYADA)
 
+# Update the score and refresh the HUD after a scoring event.
 func sumar_puntaje(cantidad: int) -> void:
 	puntaje += cantidad
 	if puntaje > high_score:
 		high_score = puntaje
 
+# Find complete horizontal layers, remove them, lower the remaining stack, and score them.
 func limpiar_niveles_completos() -> void:
 	var y: int = alto_pozo - 1
 	var niveles_limpiados: int = 0
@@ -971,6 +1016,7 @@ func nivel_tiene_fichas(gy: int) -> bool:
 				return true
 	return false
 
+# Remove one filled layer from the 3D array and shift all higher layers down by one.
 func eliminar_nivel_y_bajar_superiores(nivel_eliminado: int) -> void:
 	for y in range(nivel_eliminado, 0, -1):
 		for z in range(largo_pozo):
@@ -1021,6 +1067,7 @@ func crear_bloque_solido(gx: int, gy: int, gz: int, color_solido: Color) -> void
 		mat.albedo_color = color_solido
 		mesh_inst.material_override = mat
 
+# Map each key to a signed quarter-turn around one pit axis; this is the gameplay rotation rule.
 func rotar_offset_por_tecla(off: Vector3i, tecla: String) -> Vector3i:
 	match tecla:
 		"Q": return Vector3i(off.x, off.z, -off.y)
@@ -1031,6 +1078,7 @@ func rotar_offset_por_tecla(off: Vector3i, tecla: String) -> Vector3i:
 		"D": return Vector3i(-off.z, off.y, off.x)
 	return off
 
+# Rotate all piece offsets together, accepting the turn only if the new shape is valid.
 func intentar_rotar(tecla: String) -> void:
 	var rotados: Array[Vector3i] = []
 	for off in pieza_actual_offsets:
@@ -1039,6 +1087,7 @@ func intentar_rotar(tecla: String) -> void:
 		pieza_actual_offsets = rotados
 		actualizar_malla_pieza_activa()
 
+# Shared collision/bounds check used by movement, rotation, and gravity.
 func posicion_valida(pos_base: Vector3i, offsets: Array[Vector3i]) -> bool:
 	for off in offsets:
 		var cx: int = pos_base.x + off.x
@@ -1050,6 +1099,7 @@ func posicion_valida(pos_base: Vector3i, offsets: Array[Vector3i]) -> bool:
 			return false
 	return true
 
+# Allocate a fresh [y][z][x] occupancy grid for the selected pit dimensions.
 func crear_pozo_vacio() -> void:
 	pozo.clear()
 	for y in range(alto_pozo):
@@ -1061,6 +1111,7 @@ func crear_pozo_vacio() -> void:
 			capa.append(fila)
 		pozo.append(capa)
 
+# Convert integer pit coordinates into world-space positions for drawing cubes.
 func celda_a_mundo(gx: int, gy: int, gz: int) -> Vector3:
 	var s: float = obtener_escala_pozo()
 	var px: float = (float(gx) - (ancho_pozo - 1) * 0.5) * s
@@ -1068,6 +1119,7 @@ func celda_a_mundo(gx: int, gy: int, gz: int) -> Vector3:
 	var pz: float = (float(gz) - (largo_pozo - 1) * 0.5) * s
 	return Vector3(px, py, pz)
 
+# Rebuild the active piece's white wireframe from its current cell offsets.
 func actualizar_malla_pieza_activa() -> void:
 	if malla_pieza_activa != null and is_instance_valid(malla_pieza_activa):
 		malla_pieza_activa.queue_free()
@@ -1085,6 +1137,7 @@ func actualizar_malla_pieza_activa() -> void:
 	add_child(mesh_inst)
 	malla_pieza_activa = mesh_inst
 
+# Append the twelve line segments that outline one cube to an ImmediateMesh surface.
 func agregar_aristas_cubo(imm: ImmediateMesh, centro: Vector3, tamano: float) -> void:
 	var h: float = tamano * 0.5
 	var x0: float = centro.x - h
@@ -1110,6 +1163,7 @@ func _linea(imm: ImmediateMesh, a: Vector3, b: Vector3) -> void:
 	imm.surface_add_vertex(a)
 	imm.surface_add_vertex(b)
 
+# Draw the green 3D pit grid used during gameplay; Help has its own black background.
 func crear_reticula_pozo() -> void:
 	if malla_reticula_pozo != null and is_instance_valid(malla_reticula_pozo):
 		malla_reticula_pozo.queue_free()
@@ -1149,7 +1203,8 @@ func crear_reticula_pozo() -> void:
 	add_child(mesh_inst)
 	malla_reticula_pozo = mesh_inst
 
-# --- Demo 3D de Ayuda en un SubViewport transparente ---
+# --- Isolated Help-screen 3D preview ---
+# Keeping this preview in its own SubViewport prevents its meshes from entering the game world.
 func crear_demo_help_viewport() -> void:
 	if contenedor_demo_help != null:
 		return
@@ -1183,6 +1238,7 @@ func crear_demo_help_viewport() -> void:
 	malla_demo_help.mesh = ImmediateMesh.new()
 	mundo_demo_help.add_child(malla_demo_help)
 
+# The Help panel, black background, and viewport are visible only in the Help state.
 func sincronizar_visibilidad_ayuda() -> void:
 	var ayuda_activa := estado_actual == EstadoJuego.HELP_MODAL
 	if panel_help != null and is_instance_valid(panel_help):
@@ -1194,6 +1250,7 @@ func sincronizar_visibilidad_ayuda() -> void:
 	if viewport_demo_help != null and is_instance_valid(viewport_demo_help):
 		viewport_demo_help.render_target_update_mode = SubViewport.UPDATE_ALWAYS if ayuda_activa else SubViewport.UPDATE_DISABLED
 
+# Quantized point/edge keys let the Help renderer identify shared voxel edges reliably.
 func clave_punto_demo(p: Vector3) -> String:
 	return "%d,%d,%d" % [roundi(p.x * 2.0), roundi(p.y * 2.0), roundi(p.z * 2.0)]
 
@@ -1204,12 +1261,14 @@ func clave_arista_demo(a: Vector3, b: Vector3) -> String:
 		return ka + "|" + kb
 	return kb + "|" + ka
 
+# Stop rendering immediately when leaving Help, without destroying the reusable viewport.
 func ocultar_demo_help() -> void:
 	if contenedor_demo_help != null and is_instance_valid(contenedor_demo_help):
 		contenedor_demo_help.visible = false
 	if viewport_demo_help != null and is_instance_valid(viewport_demo_help):
 		viewport_demo_help.render_target_update_mode = SubViewport.UPDATE_DISABLED
 
+# Free Help-only nodes on exit so they cannot affect gameplay or accumulate after reopening.
 func destruir_demo_help() -> void:
 	ocultar_demo_help()
 	if contenedor_demo_help != null and is_instance_valid(contenedor_demo_help):
@@ -1219,6 +1278,8 @@ func destruir_demo_help() -> void:
 	mundo_demo_help = null
 	malla_demo_help = null
 
+# Build three copies of the J piece and rotate each with the same axes and directions as gameplay.
+# Internal shared-face edges are omitted, and every vertex uses one transform so each piece stays rigid.
 func actualizar_malla_demo_help() -> void:
 	if mundo_demo_help == null or not is_instance_valid(mundo_demo_help):
 		return
@@ -1234,7 +1295,7 @@ func actualizar_malla_demo_help() -> void:
 		teclas_fila = ["A", "S", "D"]
 	var centros_x: Array[float] = [-2.0, 0.0, 2.0]
 	var tam_cubo := 0.38
-	# 48 pasos por vuelta: 12 posiciones entre cada giro de 90 grados.
+	# 48 steps per revolution give 12 visible positions during each 90-degree turn.
 	var tam_paso_giro: float = TAU / 48.0
 	var angulo_en_pasos: float = floor(angulo_demo_help / tam_paso_giro) * tam_paso_giro
 	var d_mat := StandardMaterial3D.new()
@@ -1249,7 +1310,7 @@ func actualizar_malla_demo_help() -> void:
 		var piezas_j: Array = PIEZAS_CLASICAS[pieza_idx]
 		var celdas: Array[Vector3i] = []
 		var celdas_ocupadas: Dictionary = {}
-		# El juego rota cada offset respecto al origen (0, 0, 0).
+		# Gameplay rotates every offset around the origin (0, 0, 0), so the preview uses that pivot too.
 		var pivote: Vector3 = Vector3.ZERO
 		for item in piezas_j:
 			var offset: Vector3i = item
@@ -1278,7 +1339,7 @@ func actualizar_malla_demo_help() -> void:
 		var base_giro := Basis(eje_giro, angulo_giro)
 		var centro_demo := Vector3(centros_x[idx], 0.05, 0.0)
 
-		# Marca las aristas que pertenecen a caras internas entre cubos.
+		# Mark edges belonging to faces shared by neighboring cubes; these are hidden seams.
 		var aristas_internas: Dictionary = {}
 		for celda in celdas:
 			for direccion in direcciones_cara:
@@ -1303,7 +1364,7 @@ func actualizar_malla_demo_help() -> void:
 				for lado in range(4):
 					aristas_internas[clave_arista_demo(esquinas_cara[lado], esquinas_cara[(lado + 1) % 4])] = true
 
-		# Cada vértice se transforma con la misma base: la J gira como una sola malla rígida.
+		# Transform every corner with the same basis so the J turns as one rigid mesh.
 		var aristas_exteriores: Dictionary = {}
 		for celda in celdas:
 			var esquinas: Array[Vector3] = []
@@ -1327,6 +1388,7 @@ func actualizar_malla_demo_help() -> void:
 			_linea(d_imm, punto_a, punto_b)
 	d_imm.surface_end()
 
+# Draw the BLOCK IN logo into an image at runtime to avoid requiring a separate texture file.
 func crear_textura_logo_block_in() -> ImageTexture:
 	var w := 184
 	var h := 62
@@ -1373,6 +1435,7 @@ func crear_textura_logo_block_in() -> ImageTexture:
 
 	return ImageTexture.create_from_image(img)
 
+# Rasterize one 7x9 bitmap glyph, optionally expanding its pixels to create an outline.
 func dibujar_glifo_grueso(img: Image, letra: String, ox: int, oy: int, escala: int, col: Color, expandir: int) -> void:
 	if not FUENTE_PIXEL_7X9.has(letra):
 		return
@@ -1388,6 +1451,7 @@ func dibujar_glifo_grueso(img: Image, letra: String, ox: int, oy: int, escala: i
 						if px >= 0 and px < w and py >= 0 and py < h:
 							img.set_pixel(px, py, col)
 
+# Create the in-game HUD and menu layer at runtime so the script owns their full lifecycle.
 func construir_interfaz_hud() -> void:
 	etiquetas_der_titulo.clear()
 	cajas_dato_der.clear()
@@ -1521,6 +1585,7 @@ func _al_pulsar_boton_rotacion(tecla: String) -> void:
 func _al_pulsar_bocina_movil() -> void:
 	alternar_musica()
 
+# Add on-screen rotation and sound buttons for touch devices.
 func construir_controles_tactiles(root_ui: Control) -> void:
 	botones_rotacion.clear()
 	barra_botones_rotacion = HBoxContainer.new()
@@ -1590,6 +1655,7 @@ func construir_controles_tactiles(root_ui: Control) -> void:
 	btn_bocina_movil.visible = es_entorno_movil_o_tactil()
 	root_ui.add_child(btn_bocina_movil)
 
+# Rebuild the fixed-height level bar used by the original-style HUD layout.
 func reconstruir_barra_19_posiciones() -> void:
 	if vbox_barra_19 == null:
 		return
@@ -1622,6 +1688,7 @@ func reconstruir_barra_19_posiciones() -> void:
 		celdas_barra_19.append(celda)
 		rellenos_barra_19.append(relleno)
 
+# Construct the score table and menu; records are filtered by the current pit dimensions.
 func construir_pantalla_hall_of_fame(root_ui: Control) -> void:
 	capa_hof = Control.new()
 	capa_hof.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -1713,6 +1780,7 @@ func construir_pantalla_hall_of_fame(root_ui: Control) -> void:
 	construir_pantalla_ayuda(capa_hof, amarillo_hof)
 	construir_pantalla_creditos(capa_hof, amarillo_hof)
 
+# Build the setup menu for level, pit dimensions, language, and credits.
 func construir_pantalla_setup(padre: Control, amarillo_hof: Color) -> void:
 	panel_setup = crear_panel_borde(Color(0.95, 0.92, 0.15), Color(0.14, 0.06, 0.0), 4)
 	panel_setup.anchor_left = 0.18
@@ -1769,6 +1837,7 @@ func construir_pantalla_setup(padre: Control, amarillo_hof: Color) -> void:
 	lbl_setup_nav = crear_etiqueta_mono(t_str("setup_nav_hint"), 14, Color(0.1, 0.9, 1.0), HORIZONTAL_ALIGNMENT_CENTER)
 	vbox_set.add_child(lbl_setup_nav)
 
+# Build Help labels and controls; the 3D preview itself is created lazily on entry.
 func construir_pantalla_ayuda(padre: Control, _amarillo_hof: Color) -> void:
 	panel_help = Control.new()
 	panel_help.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -1912,6 +1981,7 @@ func construir_pantalla_ayuda(padre: Control, _amarillo_hof: Color) -> void:
 	lbl_help_rot_cw.set_meta("s_lbl", fs)
 	lbl_help_rot_cw.set_meta("d_lbl", fd)
 
+# Highlight the selected rotation row and refresh translated Help text.
 func actualizar_visual_help() -> void:
 	if lbl_help_rot_ccw == null:
 		return
@@ -1946,6 +2016,7 @@ func actualizar_visual_help() -> void:
 	if estado_actual == EstadoJuego.HELP_MODAL:
 		actualizar_malla_demo_help()
 
+# Show separate credits for the original game and this independent implementation.
 func construir_pantalla_creditos(padre: Control, amarillo_hof: Color) -> void:
 	panel_credits = crear_panel_borde(Color(0.95, 0.92, 0.15), Color(0.10, 0.04, 0.0), 4)
 	panel_credits.anchor_left = 0.15
@@ -1987,6 +2058,7 @@ func construir_pantalla_creditos(padre: Control, amarillo_hof: Color) -> void:
 	lbl_credits_hint = crear_etiqueta_mono(t_str("credits_back_hint"), 14, Color(0.95, 0.85, 0.2), HORIZONTAL_ALIGNMENT_CENTER)
 	vbox_cred.add_child(lbl_credits_hint)
 
+# Insert a qualifying score in descending order and choose name entry or the main menu.
 func abrir_hall_of_fame() -> void:
 	ocultar_demo_help()
 	if fondo_ayuda_negro != null:
@@ -2030,6 +2102,7 @@ func abrir_hall_of_fame() -> void:
 		mostrar_menu_hall_of_fame()
 	refrescar_tabla_hall_of_fame()
 
+# Restrict record names to letters/digits and persist them when Enter is pressed.
 func manejar_input_nombre_hof(event: InputEventKey) -> void:
 	if event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER:
 		var lista_pit: Array = obtener_lista_hof(clave_pit_actual)
@@ -2050,6 +2123,7 @@ func manejar_input_nombre_hof(event: InputEventKey) -> void:
 		nombre_ingresado += char(u)
 		refrescar_tabla_hall_of_fame()
 
+# Switch from record-name entry to the selectable main menu.
 func mostrar_menu_hall_of_fame() -> void:
 	estado_actual = EstadoJuego.HALL_OF_FAME_MENU
 	opcion_menu_seleccionada = 0
@@ -2069,6 +2143,7 @@ func manejar_input_menu_hof(event: InputEventKey) -> void:
 		KEY_ENTER, KEY_KP_ENTER:
 			ejecutar_opcion_menu_hof()
 
+# Update menu labels and color the currently selected option.
 func actualizar_visual_menu_hof() -> void:
 	var opciones := obtener_claves_menu()
 	for i in range(botones_menu_hof.size()):
@@ -2080,6 +2155,7 @@ func actualizar_visual_menu_hof() -> void:
 			lbl.text = opciones[i]
 			lbl.add_theme_color_override("font_color", Color(0.96, 0.93, 0.2))
 
+# Dispatch the selected main-menu option.
 func ejecutar_opcion_menu_hof() -> void:
 	match opcion_menu_seleccionada:
 		0: iniciar_partida()
@@ -2099,6 +2175,7 @@ func ejecutar_opcion_menu_hof() -> void:
 		3:
 			get_tree().quit()
 
+# Enter Help, hide gameplay meshes, create its isolated viewport, and start the demo.
 func abrir_pantalla_ayuda() -> void:
 	estado_actual = EstadoJuego.HELP_MODAL
 	crear_demo_help_viewport()
@@ -2125,6 +2202,7 @@ func abrir_pantalla_ayuda() -> void:
 	actualizar_visual_help()
 	actualizar_malla_demo_help()
 
+# Return from Help to the score/menu layer and restore the gameplay pit visuals.
 func cerrar_pantalla_ayuda_a_hof() -> void:
 	destruir_demo_help()
 	if panel_help != null:
@@ -2141,6 +2219,7 @@ func cerrar_pantalla_ayuda_a_hof() -> void:
 	estado_actual = EstadoJuego.HALL_OF_FAME_MENU
 	actualizar_visual_menu_hof()
 
+# Select the Q/W/E, A/S/D, or Main Menu Help row; Enter activates Main Menu.
 func manejar_input_help(event: InputEventKey) -> void:
 	match event.keycode:
 		KEY_UP:
@@ -2165,6 +2244,7 @@ func manejar_input_help(event: InputEventKey) -> void:
 		KEY_ESCAPE:
 			cerrar_pantalla_ayuda_a_hof()
 
+# Open the credits panel from setup.
 func abrir_pantalla_creditos() -> void:
 	estado_actual = EstadoJuego.CREDITS_MODAL
 	if panel_setup != null:
@@ -2172,6 +2252,7 @@ func abrir_pantalla_creditos() -> void:
 	if panel_credits != null:
 		panel_credits.visible = true
 
+# Navigate setup rows and commit the selected values.
 func manejar_input_setup(event: InputEventKey) -> void:
 	match event.keycode:
 		KEY_UP:
@@ -2192,6 +2273,7 @@ func manejar_input_setup(event: InputEventKey) -> void:
 			panel_setup.visible = false
 			estado_actual = EstadoJuego.HALL_OF_FAME_MENU
 
+# Close credits and return to setup.
 func manejar_input_credits(event: InputEventKey) -> void:
 	match event.keycode:
 		KEY_ENTER, KEY_KP_ENTER, KEY_ESCAPE:
@@ -2202,6 +2284,7 @@ func manejar_input_credits(event: InputEventKey) -> void:
 			estado_actual = EstadoJuego.SETUP_MODAL
 			actualizar_visual_setup()
 
+# Apply a bounded change to the selected setup field.
 func ajustar_valor_setup(delta_val: int) -> void:
 	match fila_setup_sel:
 		0: nivel_inicial_setup = clampi(nivel_inicial_setup + delta_val, 0, 20)
@@ -2215,6 +2298,7 @@ func ajustar_valor_setup(delta_val: int) -> void:
 			abrir_pantalla_creditos()
 	actualizar_visual_setup()
 
+# Rebuild setup row text and selection colors from the current settings.
 func actualizar_visual_setup() -> void:
 	var cod_lang: String = IDIOMAS[clampi(indice_idioma, 0, IDIOMAS.size() - 1)]
 	var nom_lang: String = str(NOMBRES_IDIOMA.get(cod_lang, cod_lang))
@@ -2249,6 +2333,7 @@ func actualizar_visual_setup() -> void:
 		for l in [lbl_fl_izq, lbl_campo, lbl_valor, lbl_rango, lbl_fl_der]:
 			l.add_theme_color_override("font_color", col)
 
+# Refresh the visible top-ten entries for the currently selected pit size.
 func refrescar_tabla_hall_of_fame() -> void:
 	var lista_pit: Array = obtener_lista_hof(clave_pit_actual)
 	var amarillo_hof := Color(0.96, 0.93, 0.2)
@@ -2281,15 +2366,18 @@ func refrescar_tabla_hall_of_fame() -> void:
 			for l in [lbl_pos, lbl_nom, lbl_pts, lbl_fec]:
 				l.add_theme_color_override("font_color", amarillo_hof)
 
+# Format the local date stored beside a new high-score entry.
 func obtener_fecha_actual_str() -> String:
 	var d := Time.get_date_dict_from_system()
 	return "%02d-%02d-%04d" % [int(d["month"]), int(d["day"]), int(d["year"])]
 
+# Serialize all pit-specific records to the user data directory.
 func guardar_hall_of_fame() -> void:
 	var file := FileAccess.open(RUTA_HALL_OF_FAME, FileAccess.WRITE)
 	if file != null:
 		file.store_string(JSON.stringify(hall_of_fame_por_pit))
 
+# Load saved records and tolerate missing, invalid, or legacy array-form data.
 func cargar_hall_of_fame() -> void:
 	hall_of_fame_por_pit.clear()
 	if FileAccess.file_exists(RUTA_HALL_OF_FAME):
@@ -2304,9 +2392,11 @@ func cargar_hall_of_fame() -> void:
 				hall_of_fame_por_pit[clave_pit_actual] = parsed
 	actualizar_high_score_actual()
 
+# Convenience wrapper for the common bordered panel style.
 func crear_panel_borde(color_borde: Color, color_fondo: Color, grosor: int) -> PanelContainer:
 	return crear_panel_borde_amplio(color_borde, color_fondo, grosor, 6, 4)
 
+# Create a reusable panel with configurable border and content margins.
 func crear_panel_borde_amplio(color_borde: Color, color_fondo: Color, grosor: int, margen_h: int, margen_v: int) -> PanelContainer:
 	var panel := PanelContainer.new()
 	var sb := StyleBoxFlat.new()
@@ -2320,6 +2410,7 @@ func crear_panel_borde_amplio(color_borde: Color, color_fondo: Color, grosor: in
 	panel.add_theme_stylebox_override("panel", sb)
 	return panel
 
+# Create a label using the shared monospace font and requested visual style.
 func crear_etiqueta(texto: String, tamano: int, color_texto: Color, alineacion: HorizontalAlignment) -> Label:
 	var lbl := Label.new()
 	lbl.text = texto
@@ -2331,6 +2422,7 @@ func crear_etiqueta(texto: String, tamano: int, color_texto: Color, alineacion: 
 	lbl.add_theme_color_override("font_color", color_texto)
 	return lbl
 
+# Monospace-label helper retained for call sites that explicitly request the retro font.
 func crear_etiqueta_mono(texto: String, tamano: int, color_texto: Color, alineacion: HorizontalAlignment) -> Label:
 	var lbl := Label.new()
 	lbl.text = texto
@@ -2342,6 +2434,7 @@ func crear_etiqueta_mono(texto: String, tamano: int, color_texto: Color, alineac
 	lbl.add_theme_color_override("font_color", color_texto)
 	return lbl
 
+# Add a centered bordered data box to a HUD column and return its value label.
 func crear_caja_dato(padre: VBoxContainer, texto_inicial: String, tamano: int, color_texto: Color, alineacion: HorizontalAlignment) -> Label:
 	var cont := CenterContainer.new()
 	cont.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2357,6 +2450,7 @@ func crear_caja_dato(padre: VBoxContainer, texto_inicial: String, tamano: int, c
 	caja.add_child(lbl)
 	return lbl
 
+# Synchronize score labels, game-over panels, level bar, and pit-size display.
 func actualizar_hud() -> void:
 	if lbl_nivel_valor != null:
 		lbl_nivel_valor.text = str(nivel)
